@@ -87,6 +87,41 @@ export interface TranscriptMessage {
   created_at: string
 }
 
+export interface BifocalSession {
+  id: string
+  plan_id: string | null
+  user_id: string
+  status: 'active' | 'completed'
+  label: string | null
+  started_at: string
+  ended_at: string | null
+  receipt_json: string | null
+}
+
+export interface DimensionValue {
+  id: string
+  name: string
+  cluster: string
+  raw: number
+  ema: number
+}
+
+export interface OverlookSnapshot {
+  id: string
+  session_id: string
+  user_id: string
+  timestamp: string
+  dimensions: DimensionValue[]
+  spikes: string[]
+  paradigm: string | null
+}
+
+export interface SessionSeed {
+  dimension: string
+  phi: number
+  hint: string
+}
+
 // ─── DB singleton ─────────────────────────────────────────────────────────────
 
 function getDbPath(): string {
@@ -107,6 +142,39 @@ export function getDb(): ReturnType<typeof Database> {
     _db.pragma('journal_mode = WAL')
     _db.pragma('foreign_keys = ON')
     runMigrations(_db)
+    _db.exec(`
+      CREATE TABLE IF NOT EXISTS bifocal_sessions (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT REFERENCES plans(id),
+        user_id TEXT NOT NULL DEFAULT 'claude-code',
+        status TEXT NOT NULL DEFAULT 'active',
+        label TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        receipt_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS overlook_snapshots (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        user_id TEXT NOT NULL DEFAULT 'claude-code',
+        timestamp TEXT NOT NULL,
+        dimensions_json TEXT NOT NULL,
+        spikes_json TEXT,
+        paradigm TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_overlook_time ON overlook_snapshots(user_id, timestamp);
+      CREATE INDEX IF NOT EXISTS idx_overlook_session ON overlook_snapshots(session_id);
+
+      CREATE TABLE IF NOT EXISTS session_seeds (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        dimension TEXT NOT NULL,
+        phi REAL NOT NULL,
+        hint TEXT NOT NULL
+      );
+    `)
   }
   return _db
 }
@@ -207,6 +275,11 @@ export function getTreeStats(planId: string): TreeStats {
     pending: map['pending'] ?? 0,
     abandoned: map['abandoned'] ?? 0,
   }
+}
+
+export function runTransaction<T>(fn: () => T): T {
+  const db = getDb()
+  return db.transaction(fn)()
 }
 
 export function nextChildId(planId: string, parentId: string | null): string {
@@ -386,6 +459,122 @@ export function getAllActiveSessions(): AgentSession[] {
   return db.prepare("SELECT * FROM agent_sessions WHERE status IN ('running', 'paused') ORDER BY started_at DESC").all() as AgentSession[]
 }
 
+export function createBifocalSession(session: BifocalSession): void {
+  const db = getDb()
+  db.prepare(`
+    INSERT INTO bifocal_sessions (id, plan_id, user_id, status, label, started_at, ended_at, receipt_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    session.id,
+    session.plan_id,
+    session.user_id,
+    session.status,
+    session.label,
+    session.started_at,
+    session.ended_at,
+    session.receipt_json,
+  )
+}
+
+export function getActiveBifocalSession(userId: string): BifocalSession | undefined {
+  const db = getDb()
+  return db.prepare(
+    "SELECT * FROM bifocal_sessions WHERE user_id = ? AND status = 'active' ORDER BY started_at DESC LIMIT 1"
+  ).get(userId) as BifocalSession | undefined
+}
+
+export function closeBifocalSession(sessionId: string, receiptJson: string): void {
+  const db = getDb()
+  db.prepare(
+    "UPDATE bifocal_sessions SET status = 'completed', ended_at = ?, receipt_json = ? WHERE id = ?"
+  ).run(new Date().toISOString(), receiptJson, sessionId)
+}
+
+export function insertOverlookSnapshot(snap: {
+  id: string
+  session_id: string
+  user_id: string
+  timestamp: string
+  dimensions_json: string
+  spikes_json: string
+  paradigm: string | null
+}): void {
+  const db = getDb()
+  db.prepare(`
+    INSERT INTO overlook_snapshots (id, session_id, user_id, timestamp, dimensions_json, spikes_json, paradigm)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    snap.id,
+    snap.session_id,
+    snap.user_id,
+    snap.timestamp,
+    snap.dimensions_json,
+    snap.spikes_json,
+    snap.paradigm,
+  )
+}
+
+export function getSessionFirstSnapshot(sessionId: string): OverlookSnapshot | undefined {
+  const db = getDb()
+  const row = db.prepare(
+    'SELECT * FROM overlook_snapshots WHERE session_id = ? ORDER BY timestamp ASC LIMIT 1'
+  ).get(sessionId) as {
+    id: string
+    session_id: string
+    user_id: string
+    timestamp: string
+    dimensions_json: string
+    spikes_json: string | null
+    paradigm: string | null
+  } | undefined
+  if (!row) return undefined
+  return {
+    ...row,
+    dimensions: JSON.parse(row.dimensions_json) as DimensionValue[],
+    spikes: JSON.parse(row.spikes_json || '[]') as string[],
+  }
+}
+
+export function getSessionLastSnapshot(sessionId: string): OverlookSnapshot | undefined {
+  const db = getDb()
+  const row = db.prepare(
+    'SELECT * FROM overlook_snapshots WHERE session_id = ? ORDER BY timestamp DESC LIMIT 1'
+  ).get(sessionId) as {
+    id: string
+    session_id: string
+    user_id: string
+    timestamp: string
+    dimensions_json: string
+    spikes_json: string | null
+    paradigm: string | null
+  } | undefined
+  if (!row) return undefined
+  return {
+    ...row,
+    dimensions: JSON.parse(row.dimensions_json) as DimensionValue[],
+    spikes: JSON.parse(row.spikes_json || '[]') as string[],
+  }
+}
+
+export function storeSeeds(sessionId: string, seeds: SessionSeed[]): void {
+  const db = getDb()
+  const stmt = db.prepare('INSERT INTO session_seeds (session_id, dimension, phi, hint) VALUES (?, ?, ?, ?)')
+  for (const seed of seeds) {
+    stmt.run(sessionId, seed.dimension, seed.phi, seed.hint)
+  }
+}
+
+export function getLastSeeds(userId: string): SessionSeed[] {
+  const db = getDb()
+  return db.prepare(`
+    SELECT ss.dimension, ss.phi, ss.hint
+    FROM session_seeds ss
+    JOIN bifocal_sessions bs ON ss.session_id = bs.id
+    WHERE bs.user_id = ? AND bs.status = 'completed'
+    ORDER BY bs.ended_at DESC LIMIT 5
+  `).all(userId) as SessionSeed[]
+}
+
 // ─── Event log ────────────────────────────────────────────────────────────────
 
 export function insertEvent(event: Omit<Event, 'created_at'> & { created_at?: string }): void {
@@ -450,5 +639,7 @@ export function getSessionsForPlan(planId: string): AgentSession[] {
 
 export function clearAllData(): void {
   const db = getDb()
-  db.exec('DELETE FROM transcript_messages; DELETE FROM events; DELETE FROM agent_sessions; DELETE FROM tasks; DELETE FROM plans;')
+  db.exec(
+    'DELETE FROM session_seeds; DELETE FROM overlook_snapshots; DELETE FROM bifocal_sessions; DELETE FROM transcript_messages; DELETE FROM events; DELETE FROM agent_sessions; DELETE FROM tasks; DELETE FROM plans;'
+  )
 }

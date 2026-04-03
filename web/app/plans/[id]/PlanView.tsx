@@ -9,6 +9,7 @@ import { TreePanel } from '@/components/TreePanel'
 import { DetailPane } from '@/components/DetailPane'
 import { ActivityFeed } from '@/components/ActivityFeed'
 import { TranscriptPanel } from '@/components/TranscriptPanel'
+import { TimelinePanel } from '@/components/TimelinePanel'
 import { PlanProposalOverlay } from '@/components/PlanProposalOverlay'
 import { SettingsButton } from '@/components/SettingsButton'
 import { AgentBadge } from '@/components/AgentBadge'
@@ -26,7 +27,7 @@ interface Props {
 export function PlanView({ project, tree, stats, events, agentSession }: Props) {
   const router = useRouter()
   const [acting, setActing] = useState(false)
-  const [bottomTab, setBottomTab] = useState<'activity' | 'transcript'>('activity')
+  const [bottomTab, setBottomTab] = useState<'activity' | 'transcript' | 'timeline'>('activity')
   const [genOpen, setGenOpen] = useState(false)
   const [genLoading, setGenLoading] = useState(false)
   const [genError, setGenError] = useState<string | null>(null)
@@ -261,13 +262,23 @@ export function PlanView({ project, tree, stats, events, agentSession }: Props) 
               >
                 Transcript
               </button>
+              <button
+                onClick={() => setBottomTab('timeline')}
+                className={`text-xs font-medium py-1 border-b-2 transition-colors ${bottomTab === 'timeline' ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-400 hover:text-gray-600'}`}
+              >
+                Overlook
+              </button>
             </div>
             {bottomTab === 'activity' ? (
               <div className="overflow-y-auto px-4 py-3">
                 <ActivityFeed />
               </div>
-            ) : (
+            ) : bottomTab === 'transcript' ? (
               <TranscriptPanel planId={project.id} />
+            ) : (
+              <div className="overflow-y-auto px-4 py-3">
+                <TimelinePanel planId={project.id} />
+              </div>
             )}
           </div>
         </div>

@@ -4,6 +4,7 @@ import { broadcast } from './ws-broadcaster'
 
 export type EventType =
   | 'task_created'
+  | 'tasks_provisioned'
   | 'task_updated'
   | 'status_changed'
   | 'task_locked'

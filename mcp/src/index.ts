@@ -14,6 +14,10 @@ import {
   SynthesizeSchema,
   GetContextSchema,
   ProvisionTasksSchema,
+  OpenSessionSchema,
+  CloseSessionSchema,
+  SnapshotOverlookSchema,
+  GetTimelineSchema,
 } from './schema.js'
 
 import { create_plan } from './tools/create_plan.js'
@@ -26,6 +30,10 @@ import { set_status } from './tools/set_status.js'
 import { synthesize } from './tools/synthesize.js'
 import { get_context } from './tools/get_context.js'
 import { provision_tasks } from './tools/provision_tasks.js'
+import { open_session } from './tools/open_session.js'
+import { close_session } from './tools/close_session.js'
+import { snapshot_overlook } from './tools/snapshot_overlook.js'
+import { get_timeline } from './tools/get_timeline.js'
 import { handleListResources, handleReadResource } from './resources.js'
 
 const TOOLS = [
@@ -88,6 +96,33 @@ const TOOLS = [
     description: 'Create multiple tasks in a single call by providing a map of absolute task IDs to task specs. Use this instead of repeated create_task calls when you want to lay out an entire plan or sub-tree at once. IDs are hierarchical addresses ("1", "1.1", "1.2.3"); parent IDs must exist in the DB or be included in the batch. All tasks are inserted atomically — either all succeed or none do. Focus moves to the shallowest, lowest-numbered task created. Duplicate IDs (already in DB) are rejected; use update_task to modify existing tasks.',
     inputSchema: zodToJsonSchema(ProvisionTasksSchema),
     handler: provision_tasks,
+  },
+
+  // ── Bifocal session lifecycle + overlook time-series ──────────────────────
+
+  {
+    name: 'open_session',
+    description: 'Start a coordinated Bifocal session. Loads seeds from the last closed session, surfaces shodh-memory context, and links to the open conductor plan. Call this at the start of every work session — before open_plan if you want the session to track dimensionality.',
+    inputSchema: zodToJsonSchema(OpenSessionSchema),
+    handler: open_session,
+  },
+  {
+    name: 'close_session',
+    description: 'Close the active Bifocal session. Consolidates shodh memory (decay + fact extraction), stores a final overlook snapshot, computes phi-weighted seeds for the next session, and stores a boundary memory. Returns a receipt with overlook delta, task stats, and next-session focus areas. Call this when work is done or the user says goodbye.',
+    inputSchema: zodToJsonSchema(CloseSessionSchema),
+    handler: close_session,
+  },
+  {
+    name: 'snapshot_overlook',
+    description: 'Store a 27-dimension overlook awareness vector snapshot. Call this after running /overwatch to track how the codebase evolves across evaluations. The time-series of these snapshots IS the live organism view — each dimension has a heartbeat.',
+    inputSchema: zodToJsonSchema(SnapshotOverlookSchema),
+    handler: snapshot_overlook,
+  },
+  {
+    name: 'get_timeline',
+    description: 'Retrieve the overlook dimension time-series. Returns snapshots ordered by time, showing how the 27-dimension awareness vector has evolved. This is the live organism view — watch dimensions rise and fall across sessions. Filter by session_id to see within-session evolution.',
+    inputSchema: zodToJsonSchema(GetTimelineSchema),
+    handler: get_timeline,
   },
 ]
 

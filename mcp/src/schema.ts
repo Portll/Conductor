@@ -64,3 +64,31 @@ export const ProvisionTasksSchema = z.object({
     'Root-level IDs (no dot) require the plan to be empty.'
   ),
 })
+
+// ── Bifocal schemas ──────────────────────────────────────────────────────────
+
+export const OpenSessionSchema = z.object({
+  label: z.string().optional().describe('Human-readable session label (e.g., "fix auth bug")'),
+  plan_id: z.string().optional().describe('Link to an existing conductor plan. If omitted, session is standalone.'),
+})
+
+export const CloseSessionSchema = z.object({
+  session_id: z.string().optional().describe('Session to close. Defaults to the current active session.'),
+  reason: z.string().default('completed').describe('Why closing: "completed", "abandoned", "paused"'),
+  overlook_vector: z.array(z.number()).optional().describe('Final 27-dim overlook vector from bifocal'),
+  overlook_names: z.array(z.string()).optional().describe('Dimension names parallel to overlook_vector'),
+})
+
+export const SnapshotOverlookSchema = z.object({
+  dimensions: z.array(z.number()).describe('Raw dimension values (typically 27 floats)'),
+  names: z.array(z.string()).describe('Dimension names (D1 through D27)'),
+  clusters: z.array(z.string()).optional().describe('Cluster names for each dimension'),
+  ema: z.array(z.number()).optional().describe('EMA-smoothed values'),
+  spikes: z.array(z.string()).optional().describe('Spike descriptions from this snapshot'),
+  paradigm: z.string().optional().describe('Paradigm classification (e.g., "devtools/elevated/growing")'),
+})
+
+export const GetTimelineSchema = z.object({
+  limit: z.number().default(20).describe('Number of snapshots to return'),
+  session_id: z.string().optional().describe('Filter to a specific session'),
+})

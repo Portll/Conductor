@@ -1,12 +1,12 @@
 {
   "mcpServers": {
     "conductor": {
-      "command": "node",
-      "args": ["C:/Users/layen/GitHub/Conductor/mcp/dist/index.js"]
+      "command": "npx",
+      "args": ["tsx", "/Users/gourmetfire/Repositories/External/Portll/veld/conductor/mcp/src/index.ts"]
     },
     "conductor-channel": {
-      "command": "cmd",
-      "args": ["/c", "npx", "tsx", "C:/Users/layen/GitHub/Conductor/channel/src/server.ts"]
+      "command": "npx",
+      "args": ["tsx", "/Users/gourmetfire/Repositories/External/Portll/veld/conductor/channel/src/server.ts"]
     }
   }
 }
